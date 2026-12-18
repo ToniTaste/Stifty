@@ -125,6 +125,60 @@ const stiftyTheme = Blockly.Theme.defineTheme('stiftyTheme', {
 });
 
 /**
+ * Stifty verwendet Blockly 11.2.2. Ein Rechtsklick öffnet das Kontextmenü,
+ * ohne die Auswahl zu ändern. Linksklick und Ziehen bleiben unverändert.
+ */
+function configureBlockContextMenu() {
+    const gesture = Blockly.Gesture.prototype;
+    const originalSetStartBlock = gesture.setStartBlock;
+
+    gesture.setStartBlock = function (block) {
+        if (!Blockly.browserEvents.isRightButton(this.mostRecentEvent)) {
+            return originalSetStartBlock.call(this, block);
+        }
+        // Wie in Blockly 11.2.2, jedoch ohne common.setSelected().
+        if (!this.startBlock && !this.startBubble) {
+            this.startBlock = block;
+            this.setTargetBlock(block.isInFlyout ? block.getRootBlock() : block);
+        }
+    };
+
+    const duplicate = Blockly.ContextMenuRegistry.registry.getItem('blockDuplicate');
+    const originalPrecondition = duplicate.preconditionFn;
+
+    duplicate.preconditionFn = function (scope) {
+        const state = originalPrecondition(scope);
+        if (state !== 'enabled') {
+            return state;
+        }
+        const block = scope.block;
+        const counts = Blockly.common.getBlockTypeCounts(block, false);
+        return block.workspace.isCapacityAvailable(counts) ? 'enabled' : 'disabled';
+    };
+
+    duplicate.callback = function ({ block }) {
+        const data = block.toCopyData();
+        if (!data) {
+            return;
+        }
+
+        // Der gesamte Stapel ab dem angeklickten Block, einschließlich
+        // verschachtelter Blöcke, erhält beim Einfügen neue IDs.
+        data.blockState = Blockly.serialization.blocks.save(block, {
+            addCoordinates: true,
+            addNextBlocks: true,
+            saveIds: false
+        });
+        data.typeCounts = Blockly.common.getBlockTypeCounts(block, false);
+
+        const selected = Blockly.common.getSelected();
+        Blockly.clipboard.paste(data, block.workspace);
+        // Auch nach dem Duplizieren bleibt die vorherige Auswahl erhalten.
+        Blockly.common.setSelected(selected);
+    };
+}
+
+/**
  * Initialisiert Blockly, Canvas-Kontexte, etc.
  */
 function initBlockly() {
@@ -132,7 +186,9 @@ function initBlockly() {
     stiftCtx = document.getElementById('stiftCanvas').getContext('2d');
     bgCtx = document.getElementById('bgCanvas').getContext('2d');
 
+    configureBlockContextMenu();
     workspace = Blockly.inject('blocklyDiv', {
+        media: './scripts/org/media/',
         toolbox: document.getElementById('toolbox'),
         trashcan: false,
         zoom: {

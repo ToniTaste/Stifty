@@ -33,9 +33,23 @@
                 this.textElement_.textContent = newValue + '°';
             }
             const block = this.getSourceBlock();
-            if (block) {
+            if (block && block.initialized) {
                 block.render();
             }
+        }
+
+        // JSON-Deserialisierung (Duplizieren sowie Rückgängig/Wiederholen)
+        // muss auch frei eingegebene Winkel aus einem anderen Block akzeptieren.
+        loadState(value) {
+            const angle = String(value);
+            if (/^(0|[1-9]\d{0,2})$/.test(angle) && Number(angle) <= 360) {
+                const options = this.menuGenerator_;
+                if (!options.some(option => option[1] === angle)) {
+                    const index = options.findIndex(option => option[1] === 'CUSTOM');
+                    options.splice(index < 0 ? options.length : index, 0, [angle + '°', angle]);
+                }
+            }
+            super.loadState(value);
         }
 
         showEditor_() {
